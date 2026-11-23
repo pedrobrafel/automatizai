@@ -157,5 +157,99 @@ test.describe('Checkout', () => {
             await expect(page).toHaveURL(/\/success/)
             await expect(page.getByRole('heading', { name: 'Pedido Aprovado!' })).toBeVisible()
         })
+
+        test('deve aprovar automaticamente o crédito quando o score do CPF for maior que 700 no financiamento.', async ({ page, app }) => {
+            const customer = {
+                name: 'Steve',
+                lastname: 'Jobs',
+                email: 'teste@fiananciamento.dev',
+                document: '05366127068',
+                phone: '(11) 91999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00'
+            }
+
+            await deleteOrderByEmail(customer.email)
+
+            // Interceptação e mock da chamada à API de análise de crédito
+            await page.route('**/functions/v1/credit-analysis', async route => {
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        "status": 'Done',
+                        "score": 701
+                    })
+                })
+            })
+
+            // Arrange
+            await page.goto('/')
+            await page.getByRole('link', { name: /Configure Agora/i }).click()
+
+            await app.configurator.expectPrice(customer.totalPrice)
+            await app.configurator.finishConfigurator()
+            await app.checkout.expectLoaded()
+
+            await app.checkout.fillCustomerlData(customer)
+            await app.checkout.selectStore('Velô Paulista')
+
+            // Act
+            await app.checkout.selectPaymentMethod(customer.paymentMethod)
+            // await app.checkout.expectSummaryTotal(customer.totalPrice)
+            await app.checkout.acceptTerms()
+            await app.checkout.submit()
+
+            // Assert
+            await expect(page).toHaveURL(/\/success/)
+            await expect(page.getByRole('heading', { name: 'Pedido Aprovado!' })).toBeVisible()
+        })
+
+        test('deve encaminhar para análise de crédito quando o score do CPF for entre 501 e 700 no financiamento.', async ({ page, app }) => {
+            const customer = {
+                name: 'Tony',
+                lastname: 'Stark',
+                email: 'tony.stark@fiananciamento.dev',
+                document: '67688755077',
+                phone: '(11) 91999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00'
+            }
+
+            await deleteOrderByEmail(customer.email)
+
+            // Interceptação e mock da chamada à API de análise de crédito
+            await page.route('**/functions/v1/credit-analysis', async route => {
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        "status": 'Done',
+                        "score": 501
+                    })
+                })
+            })
+
+            // Arrange
+            await page.goto('/')
+            await page.getByRole('link', { name: /Configure Agora/i }).click()
+
+            await app.configurator.expectPrice(customer.totalPrice)
+            await app.configurator.finishConfigurator()
+            await app.checkout.expectLoaded()
+
+            await app.checkout.fillCustomerlData(customer)
+            await app.checkout.selectStore('Velô Paulista')
+
+            // Act
+            await app.checkout.selectPaymentMethod(customer.paymentMethod)
+            // await app.checkout.expectSummaryTotal(customer.totalPrice)
+            await app.checkout.acceptTerms()
+            await app.checkout.submit()
+
+            // Assert
+            await expect(page).toHaveURL(/\/success/)
+            await expect(page.getByRole('heading', { name: 'Pedido em Análise!' })).toBeVisible()
+        })
     })
 })

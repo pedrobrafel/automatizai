@@ -49,6 +49,14 @@ export function createCheckoutActions(page: Page) {
             await page.getByRole('option', { name: storeName }).click()
         },
 
+        async selectPaymentMethod(method: string) {
+            await page.getByRole('button', { name: new RegExp(method, 'i') }).click()
+        },
+
+        async fillDownPayment(value: string) {
+            await page.getByTestId('input-entry-value').fill(value)
+        },
+
         async acceptTerms() {
             await terms.check()
         },
@@ -57,8 +65,9 @@ export function createCheckoutActions(page: Page) {
             await page.getByRole('button', { name: 'Confirmar Pedido' }).click()
         },
 
-        async selectPaymentMethod(method: string) {
-            await page.getByTestId('payment-avista').click()
+        async expectResult(status: string) {
+            await expect(page).toHaveURL(/\/success/)
+            await expect(page.getByRole('heading', { name: status })).toBeVisible()
         }
 
     }
