@@ -1,5 +1,16 @@
 import { Page, expect } from '@playwright/test'
 
+export interface CustomerCheckoutData {
+    name: string
+    lastname: string
+    email: string
+    phone: string
+    document: string
+    store?: string
+    paymentMethod?: string
+    downPayment?: string
+}
+
 export function createCheckoutActions(page: Page) {
 
     const terms = page.getByTestId('checkout-terms')
@@ -13,7 +24,6 @@ export function createCheckoutActions(page: Page) {
         store: page.getByTestId('error-store'),
         terms: page.getByTestId('error-terms')
     }
-
 
     return {
 
@@ -30,13 +40,7 @@ export function createCheckoutActions(page: Page) {
             await expect(page.getByTestId('summary-total-price')).toHaveText(price)
         },
 
-        async fillCustomerlData(data: {
-            name: string
-            lastname: string
-            email: string
-            phone: string
-            document: string
-        }) {
+        async fillCustomerData(data: CustomerCheckoutData) {
             await page.getByTestId('checkout-name').fill(data.name)
             await page.getByTestId('checkout-lastname').fill(data.lastname)
             await page.getByTestId('checkout-email').fill(data.email)
@@ -68,7 +72,38 @@ export function createCheckoutActions(page: Page) {
         async expectResult(status: string) {
             await expect(page).toHaveURL(/\/success/)
             await expect(page.getByRole('heading', { name: status })).toBeVisible()
-        }
+        },
 
+        async fillCheckoutForm(
+            data: CustomerCheckoutData,
+            options: { acceptTerms?: boolean; defaultStore?: string } = {}
+        ) {
+            const { acceptTerms: shouldAcceptTerms = true, defaultStore = 'Velô Paulista' } = options
+
+            await this.fillCustomerData(data)
+            await this.selectStore(data.store ?? defaultStore)
+
+            if (data.paymentMethod) {
+                await this.selectPaymentMethod(data.paymentMethod)
+            }
+
+            if (data.downPayment) {
+                await this.fillDownPayment(data.downPayment)
+            }
+
+            if (shouldAcceptTerms) {
+                await this.acceptTerms()
+            }
+        },
+
+        async mockCreditAnalysis(score: number, status = 'Done') {
+            await page.route('**/functions/v1/credit-analysis', async route => {
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ status, score })
+                })
+            })
+        }
     }
 }

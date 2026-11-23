@@ -1,6 +1,14 @@
 import { test, expect } from '../support/fixtures'
 import { deleteOrderByEmail } from '../support/database/orderRepository'
 
+async function openCheckoutWithPrice(page: any, app: any, totalPrice: string) {
+    await page.goto('/')
+    await page.getByRole('link', { name: /Configure Agora/i }).click()
+    await app.configurator.expectPrice(totalPrice)
+    await app.configurator.finishConfigurator()
+    await app.checkout.expectLoaded()
+}
+
 test.describe('Checkout', () => {
 
     test.beforeEach(async ({ page }) => {
@@ -9,20 +17,15 @@ test.describe('Checkout', () => {
     })
 
     test.describe('Validações de campos obrigatórios', () => {
-
-
         let alerts: any
 
         test.beforeEach(async ({ app }) => {
             alerts = app.checkout.elements.alerts
         })
 
-
         test('deve validar obrigatoriedade de todos os campos em branco', async ({ app }) => {
-            // Act
             await app.checkout.submit()
 
-            // Assert
             await expect(alerts.name).toHaveText('Nome deve ter pelo menos 2 caracteres')
             await expect(alerts.lastname).toHaveText('Sobrenome deve ter pelo menos 2 caracteres')
             await expect(alerts.email).toHaveText('Email inválido')
@@ -33,7 +36,6 @@ test.describe('Checkout', () => {
         })
 
         test('deve validar limite mínimo de caracteres para Nome e Sobrenome', async ({ app }) => {
-
             const customer = {
                 name: 'A',
                 lastname: 'B',
@@ -42,15 +44,9 @@ test.describe('Checkout', () => {
                 phone: '(11) 99999-9999'
             }
 
-            // Arrange
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-            await app.checkout.acceptTerms()
-
-            // Act
+            await app.checkout.fillCheckoutForm(customer)
             await app.checkout.submit()
 
-            // Assert
             await expect(alerts.name).toHaveText('Nome deve ter pelo menos 2 caracteres')
             await expect(alerts.lastname).toHaveText('Sobrenome deve ter pelo menos 2 caracteres')
         })
@@ -64,20 +60,13 @@ test.describe('Checkout', () => {
                 phone: '(11) 99999-9999'
             }
 
-            // Arrange
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-            await app.checkout.acceptTerms()
-
-            // Act
+            await app.checkout.fillCheckoutForm(customer)
             await app.checkout.submit()
 
-            // Assert
             await expect(alerts.email).toHaveText('Email inválido')
         })
 
         test('deve exibir erro para CPF inválido', async ({ app }) => {
-
             const customer = {
                 name: 'Fernando',
                 lastname: 'Papito',
@@ -86,43 +75,31 @@ test.describe('Checkout', () => {
                 phone: '(11) 99999-9999'
             }
 
-            // Arrange
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-            await app.checkout.acceptTerms()
-
-            // Act
+            await app.checkout.fillCheckoutForm(customer)
             await app.checkout.submit()
 
-            // Assert
             await expect(alerts.document).toHaveText('CPF inválido')
         })
 
         test('deve exigir o aceite dos termos ao finalizar com dados válidos', async ({ app }) => {
-
             const customer = {
                 name: 'Fernando',
                 lastname: 'Papito',
                 email: 'papito@test.com',
-                document: '00000014199',
+                document: '05366127068',
                 phone: '(11) 99999-9999'
             }
 
-            // Arrange
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-
+            await app.checkout.fillCheckoutForm(customer, { acceptTerms: false })
             await expect(app.checkout.elements.terms).not.toBeChecked()
 
-            // Act
             await app.checkout.submit()
 
-            // Assert
             await expect(alerts.terms).toHaveText('Aceite os termos')
         })
     })
 
-    test.describe('Pagamento e Confirmação', async () => {
+    test.describe('Pagamento e Confirmação', () => {
         test('deve criar um pedido com sucesso para pagamento à vista', async ({ page, app }) => {
             const customer = {
                 name: 'Jack',
@@ -135,30 +112,17 @@ test.describe('Checkout', () => {
             }
 
             await deleteOrderByEmail(customer.email)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
 
-            // Arrange
-            await page.goto('/')
-            await page.getByRole('link', { name: /Configure Agora/i }).click()
-
-            await app.configurator.expectPrice(customer.totalPrice)
-            await app.configurator.finishConfigurator()
-            await app.checkout.expectLoaded()
-
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-
-            // Act
-            await app.checkout.selectPaymentMethod(customer.paymentMethod)
+            await app.checkout.fillCheckoutForm(customer, { acceptTerms: false })
             await app.checkout.expectSummaryTotal(customer.totalPrice)
             await app.checkout.acceptTerms()
             await app.checkout.submit()
 
-            // Assert
-            await expect(page).toHaveURL(/\/success/)
-            await expect(page.getByRole('heading', { name: 'Pedido Aprovado!' })).toBeVisible()
+            await app.checkout.expectResult('Pedido Aprovado!')
         })
 
-        test('deve aprovar automaticamente o crédito quando o score do CPF for maior que 700 no financiamento.', async ({ page, app }) => {
+        test('deve aprovar automaticamente o crédito quando o score do CPF for maior que 700 no financiamento', async ({ page, app }) => {
             const customer = {
                 name: 'Steve',
                 lastname: 'Jobs',
@@ -170,42 +134,16 @@ test.describe('Checkout', () => {
             }
 
             await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(701)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
 
-            // Interceptação e mock da chamada à API de análise de crédito
-            await page.route('**/functions/v1/credit-analysis', async route => {
-                await route.fulfill({
-                    status: 200,
-                    contentType: 'application/json',
-                    body: JSON.stringify({
-                        "status": 'Done',
-                        "score": 701
-                    })
-                })
-            })
-
-            // Arrange
-            await page.goto('/')
-            await page.getByRole('link', { name: /Configure Agora/i }).click()
-
-            await app.configurator.expectPrice(customer.totalPrice)
-            await app.configurator.finishConfigurator()
-            await app.checkout.expectLoaded()
-
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-
-            // Act
-            await app.checkout.selectPaymentMethod(customer.paymentMethod)
-            // await app.checkout.expectSummaryTotal(customer.totalPrice)
-            await app.checkout.acceptTerms()
+            await app.checkout.fillCheckoutForm(customer)
             await app.checkout.submit()
 
-            // Assert
-            await expect(page).toHaveURL(/\/success/)
-            await expect(page.getByRole('heading', { name: 'Pedido Aprovado!' })).toBeVisible()
+            await app.checkout.expectResult('Pedido Aprovado!')
         })
 
-        test('deve encaminhar para análise de crédito quando o score do CPF for entre 501 e 700 no financiamento.', async ({ page, app }) => {
+        test('deve encaminhar para análise de crédito quando o score do CPF for entre 501 e 700 no financiamento', async ({ page, app }) => {
             const customer = {
                 name: 'Tony',
                 lastname: 'Stark',
@@ -217,39 +155,100 @@ test.describe('Checkout', () => {
             }
 
             await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(501)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
 
-            // Interceptação e mock da chamada à API de análise de crédito
-            await page.route('**/functions/v1/credit-analysis', async route => {
-                await route.fulfill({
-                    status: 200,
-                    contentType: 'application/json',
-                    body: JSON.stringify({
-                        "status": 'Done',
-                        "score": 501
-                    })
-                })
-            })
-
-            // Arrange
-            await page.goto('/')
-            await page.getByRole('link', { name: /Configure Agora/i }).click()
-
-            await app.configurator.expectPrice(customer.totalPrice)
-            await app.configurator.finishConfigurator()
-            await app.checkout.expectLoaded()
-
-            await app.checkout.fillCustomerlData(customer)
-            await app.checkout.selectStore('Velô Paulista')
-
-            // Act
-            await app.checkout.selectPaymentMethod(customer.paymentMethod)
-            // await app.checkout.expectSummaryTotal(customer.totalPrice)
-            await app.checkout.acceptTerms()
+            await app.checkout.fillCheckoutForm(customer)
             await app.checkout.submit()
 
-            // Assert
-            await expect(page).toHaveURL(/\/success/)
-            await expect(page.getByRole('heading', { name: 'Pedido em Análise!' })).toBeVisible()
+            await app.checkout.expectResult('Pedido em Análise!')
+        })
+
+        test('deve reprovar o crédito quando o score do CPF for menor ou igual a 500', async ({ page, app }) => {
+            const customer = {
+                name: 'Richard',
+                lastname: 'Geere',
+                email: 'richard@financiamento.dev',
+                document: '39434745004',
+                phone: '(11) 99999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00'
+            }
+
+            await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(500)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
+
+            await app.checkout.fillCheckoutForm(customer)
+            await app.checkout.submit()
+
+            await app.checkout.expectResult('Pedido Reprovado!')
+        })
+
+        test('deve reprovar o crédito quando o score do CPF for menor ou igual a 500 no financiamento com entrada menor que 50%', async ({ page, app }) => {
+            const customer = {
+                name: 'Louise',
+                lastname: 'Monteiro',
+                email: 'louiselucianamonteiro@financiamento.dev',
+                document: '55162081655',
+                phone: '(11) 99999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00',
+                downPayment: '19000'
+            }
+
+            await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(500)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
+
+            await app.checkout.fillCheckoutForm(customer)
+            await app.checkout.submit()
+
+            await app.checkout.expectResult('Pedido Reprovado!')
+        })
+
+        test('deve aprovar o crédito quando o score do CPF for menor ou igual a 500 no financiamento com entrada igual a 50%', async ({ page, app }) => {
+            const customer = {
+                name: 'Maria',
+                lastname: 'Novaes',
+                email: 'maria_novaes@financiamento.dev',
+                document: '72965514295',
+                phone: '(11) 99999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00',
+                downPayment: '20000'
+            }
+
+            await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(500)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
+
+            await app.checkout.fillCheckoutForm(customer)
+            await app.checkout.submit()
+
+            await app.checkout.expectResult('Pedido Aprovado!')
+        })
+
+        test('deve aprovar o crédito quando o score do CPF for menor ou igual a 500 no financiamento com entrada maior que 50%', async ({ page, app }) => {
+            const customer = {
+                name: 'Enzo',
+                lastname: 'Costa',
+                email: 'enzo.costa@financiamento.dev',
+                document: '71021034177',
+                phone: '(11) 99999-9999',
+                paymentMethod: 'Financiamento',
+                totalPrice: 'R$ 40.000,00',
+                downPayment: '30000'
+            }
+
+            await deleteOrderByEmail(customer.email)
+            await app.checkout.mockCreditAnalysis(100)
+            await openCheckoutWithPrice(page, app, customer.totalPrice)
+
+            await app.checkout.fillCheckoutForm(customer)
+            await app.checkout.submit()
+
+            await app.checkout.expectResult('Pedido Aprovado!')
         })
     })
 })
