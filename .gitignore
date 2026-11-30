@@ -32,6 +32,3 @@ dist-ssr
 
 # Pessoal
 docs/
-
-# Env
-*.env
