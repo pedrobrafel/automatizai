@@ -67,6 +67,10 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Obter as configurações do Vercel para o escopo definido
+      - name: Get Vercel Configurations
+        run: yarn vercel pull --yes --environment=preview --token=$VERCEL_TOKEN --scope=$VERCEL_SCOPE
+
       # Build para o Vercel
       - name: Build Vercel
         run: yarn vercel build --token=$VERCEL_TOKEN
