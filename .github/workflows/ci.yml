@@ -5,6 +5,8 @@ name: Continuous Integration
 
 env:
   NODE_VERSION: '24'
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_SCOPE: qa-ebb7
 
 on:
   push:
@@ -38,3 +40,37 @@ jobs:
       # Executa a suíte de testes unitários uma única vez via Vitest
       - name: Run unit tests
         run: yarn test
+  
+  build-and-deploy:
+    name: Build & Deploy Vercel Preview
+    needs: [unit-tests]
+    runs-on: ubuntu-latest
+
+    steps:
+      # Obtém o código-fonte do repositório na branch acionada
+      - name: Checkout repository
+        uses: actions/checkout@v6.1.0
+
+      # Configura a versão do Node.js definida nas variáveis globais
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Habilita o Corepack para gerenciar a versão do Yarn definida no projeto
+      - name: Enable Corepack
+        run: corepack enable
+
+      # Instala as dependências de forma determinística usando o yarn.lock
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      # Build para o Vercel
+      - name: Build Vercel
+        run: yarn vercel build --token=$VERCEL_TOKEN
+
+      # Deploy preview
+      - name: Deploy preview
+        run: yarn vercel deploy --prebuilt --target=preview --token=$VERCEL_TOKEN --scope=$VERCEL_SCOPE
+
+
