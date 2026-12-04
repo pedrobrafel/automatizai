@@ -125,6 +125,7 @@ jobs:
         env:
           BASE_URL: ${{ needs.build-and-deploy.outputs.deployment-url }}
           TESTDINO_TOKEN: ${{ secrets.TESTDINO_TOKEN }}
+          DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
 
       # 7. Relatório de Testes Automatizados
       - name: Upload Playwright report
@@ -135,14 +136,47 @@ jobs:
           path: playwright-report
 
   promote:
-    name: Promote to Production
+    name: Deploy to Production
     needs: [build-and-deploy, e2e-tests]
     runs-on: ubuntu-latest
 
     steps:
-      - name: Vercel promote
+      # 1. Faz checkout do código do repositório
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      # 2. Configura o ambiente Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # 3. Habilita o Corepack para gerenciamento do Yarn
+      - name: Enable Corepack
+        run: corepack enable
+
+      # 4. Instala as dependências do projeto
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      # 5. Obter as configurações de produção da Vercel
+      - name: Pull Vercel Production Config
         run: |
-          npx vercel@latest promote ${{ needs.build-and-deploy.outputs.deployment-url }} \
+          yarn vercel pull --yes \
+          --environment=production \
+          --token=$VERCEL_TOKEN \
+          --scope=$VERCEL_SCOPE
+
+      # 6. Build para produção na Vercel (injeta VITE_SUPABASE_* de produção)
+      - name: Build Vercel Production
+        run: |
+          yarn vercel build --prod --yes \
+          --token=$VERCEL_TOKEN
+
+      # 7. Deploy em produção na Vercel
+      - name: Deploy Production
+        run: |
+          yarn vercel deploy --prebuilt --prod \
           --token=$VERCEL_TOKEN \
           --scope=$VERCEL_SCOPE \
           --yes
